@@ -12,25 +12,23 @@ import java.util.*;
 
 /**
  * Clase main
- * Procesa los archivos generados por GenerateInfoFiles y produce reportes:
- * - reporte_vendedores.csv
- * - reporte_productos.csv
+ * Ejecuta las tareas de creacion de reportes (puntos 3 y 4 del PDF).
  */
 public class main {
 
-    /**
-     * Método principal que coordina la lectura de archivos y generación de reportes.
-     * @param args no se utilizan
-     */
+    private static final String DELIMITER = ";";
+    private static final String CHARSET = "UTF-8";
+
     public static void main(String[] args) {
         try {
-            System.out.println("Procesando archivos de entrada...");
-
+            // Paso 1: Leer datos maestros
             Map<Integer, Producto> productos = leerProductos("productos.csv");
             Map<Long, Vendedor> vendedores = leerVendedores("vendedores.csv");
 
+            // Paso 2: Procesar todos los archivos de vendedores
             procesarVentas(vendedores, productos);
 
+            // Paso 3: Generar los dos reportes CSV solicitados
             generarReporteVendedores(vendedores);
             generarReporteProductos(productos);
 
@@ -40,116 +38,100 @@ public class main {
         }
     }
 
-    /** Lee archivo de productos y devuelve mapa con ID -> Producto */
     private static Map<Integer, Producto> leerProductos(String archivo) throws Exception {
         Map<Integer, Producto> productos = new HashMap<>();
-        try (Scanner sc = new Scanner(new File(archivo))) {
-            sc.nextLine(); // encabezado
+        try (Scanner sc = new Scanner(new File(archivo), CHARSET)) {
             while (sc.hasNextLine()) {
-                String[] partes = sc.nextLine().split(";");
-                int id = Integer.parseInt(partes[0]);
-                String nombre = partes[1];
-                double precio = Double.parseDouble(partes[2]);
-                productos.put(id, new Producto(id, nombre, precio));
+                String linea = sc.nextLine();
+                if (linea.trim().isEmpty()) continue;
+                String[] partes = linea.split(DELIMITER);
+                if (partes.length >= 3) {
+                    int id = Integer.parseInt(partes[0].trim());
+                    String nombre = partes[1].trim();
+                    double precio = Double.parseDouble(partes[2].trim());
+                    productos.put(id, new Producto(id, nombre, precio));
+                }
             }
         }
         return productos;
     }
 
-    /** Lee archivo de vendedores y devuelve mapa con ID -> Vendedor */
     private static Map<Long, Vendedor> leerVendedores(String archivo) throws Exception {
         Map<Long, Vendedor> vendedores = new HashMap<>();
-        try (Scanner sc = new Scanner(new File(archivo))) {
-            sc.nextLine(); // encabezado
+        try (Scanner sc = new Scanner(new File(archivo), CHARSET)) {
             while (sc.hasNextLine()) {
-                String[] partes = sc.nextLine().split(";");
-                String tipoDoc = partes[0];
-                long id = Long.parseLong(partes[1]);
-                String nombre = partes[2];
-                String apellido = partes[3];
-                vendedores.put(id, new Vendedor(tipoDoc, id, nombre, apellido));
+                String linea = sc.nextLine();
+                if (linea.trim().isEmpty()) continue;
+                String[] partes = linea.split(DELIMITER);
+                if (partes.length >= 4) {
+                    long id = Long.parseLong(partes[1].trim());
+                    String nombre = partes[2].trim();
+                    String apellido = partes[3].trim();
+                    vendedores.put(id, new Vendedor(id, nombre, apellido));
+                }
             }
         }
         return vendedores;
     }
 
-    /** Procesa archivos de ventas de cada vendedor */
-    private static void procesarVentas(Map<Long, Vendedor> vendedores, Map<Integer, Producto> productos) throws Exception {
+    private static void procesarVentas(Map<Long, Vendedor> vendedores, Map<Integer, Producto> productos) {
         for (Vendedor v : vendedores.values()) {
-            String archivo = "vendedor_" + v.id + ".csv";
-            try (Scanner sc = new Scanner(new File(archivo))) {
-                sc.nextLine(); // encabezado TipoDoc;ID
-                sc.nextLine(); // línea con tipoDoc;id
-                sc.nextLine(); // encabezado ProductoID;Cantidad
-                while (sc.hasNextLine()) {
-                    String[] partes = sc.nextLine().split(";");
-                    int productoId = Integer.parseInt(partes[0]);
-                    int cantidad = Integer.parseInt(partes[1]);
+            File f = new File("vendedor_" + v.id + ".csv");
+            if (!f.exists()) continue;
 
-                    Producto p = productos.get(productoId);
-                    if (p != null && cantidad > 0) {
-                        double totalVenta = p.precio * cantidad;
-                        v.totalRecaudado += totalVenta;
-                        p.cantidadVendida += cantidad;
+            try (Scanner sc = new Scanner(f, CHARSET)) {
+                if (sc.hasNextLine()) sc.nextLine(); // Saltar linea de encabezado del vendedor
+                while (sc.hasNextLine()) {
+                    String linea = sc.nextLine();
+                    String[] partes = linea.split(DELIMITER);
+                    if (partes.length >= 2) {
+                        int pId = Integer.parseInt(partes[0].trim());
+                        int cant = Integer.parseInt(partes[1].trim());
+                        Producto p = productos.get(pId);
+                        if (p != null) {
+                            v.totalRecaudado += (p.precio * cant);
+                            p.cantidadVendida += cant;
+                        }
                     }
                 }
+            } catch (Exception e) {
+                // Se ignora el archivo si tiene formato erroneo pero se continua con los demas
             }
         }
     }
 
-    /** Genera reporte de vendedores ordenados por dinero recaudado */
-    private static void generarReporteVendedores(Map<Long, Vendedor> vendedores) throws Exception {
+    private static void generarReporteVendedores(Map<Long, Vendedor> vendedores) throws IOException {
         List<Vendedor> lista = new ArrayList<>(vendedores.values());
+        // Ordenar de mayor a menor dinero recaudado
         lista.sort((a, b) -> Double.compare(b.totalRecaudado, a.totalRecaudado));
 
-        try (PrintWriter writer = new PrintWriter("reporte_vendedores.csv", "UTF-8")) {
-            writer.println("Nombre;Apellido;TotalRecaudado");
+        try (PrintWriter writer = new PrintWriter(new BufferedWriter(new OutputStreamWriter(new FileOutputStream("reporte_vendedores.csv"), CHARSET)))) {
             for (Vendedor v : lista) {
-                writer.println(v.nombre + ";" + v.apellido + ";" + v.totalRecaudado);
+                writer.println(v.nombre + " " + v.apellido + DELIMITER + v.totalRecaudado);
             }
         }
     }
 
-    /** Genera reporte de productos ordenados por cantidad vendida */
-    private static void generarReporteProductos(Map<Integer, Producto> productos) throws Exception {
+    private static void generarReporteProductos(Map<Integer, Producto> productos) throws IOException {
         List<Producto> lista = new ArrayList<>(productos.values());
+        // Ordenar de mayor a menor cantidad vendida
         lista.sort((a, b) -> Integer.compare(b.cantidadVendida, a.cantidadVendida));
 
-        try (PrintWriter writer = new PrintWriter("reporte_productos.csv", "UTF-8")) {
-            writer.println("Nombre;Precio;CantidadVendida");
+        try (PrintWriter writer = new PrintWriter(new BufferedWriter(new OutputStreamWriter(new FileOutputStream("reporte_productos.csv"), CHARSET)))) {
             for (Producto p : lista) {
-                writer.println(p.nombre + ";" + p.precio + ";" + p.cantidadVendida);
+                writer.println(p.nombre + DELIMITER + p.precio + DELIMITER + p.cantidadVendida);
             }
         }
     }
 }
 
-/** Clase auxiliar Producto */
+// Clases auxiliares para manejo de datos
 class Producto {
-    int id;
-    String nombre;
-    double precio;
-    int cantidadVendida = 0;
-
-    Producto(int id, String nombre, double precio) {
-        this.id = id;
-        this.nombre = nombre;
-        this.precio = precio;
-    }
+    int id; String nombre; double precio; int cantidadVendida = 0;
+    Producto(int i, String n, double p) { id = i; nombre = n; precio = p; }
 }
 
-/** Clase auxiliar Vendedor */
 class Vendedor {
-    String tipoDoc;
-    long id;
-    String nombre;
-    String apellido;
-    double totalRecaudado = 0;
-
-    Vendedor(String tipoDoc, long id, String nombre, String apellido) {
-        this.tipoDoc = tipoDoc;
-        this.id = id;
-        this.nombre = nombre;
-        this.apellido = apellido;
-    }
+    long id; String nombre; String apellido; double totalRecaudado = 0;
+    Vendedor(long i, String n, String a) { id = i; nombre = n; apellido = a; }
 }
